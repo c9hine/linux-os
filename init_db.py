@@ -3,19 +3,18 @@ import sqlite3
 import os
 from datetime import datetime
 
-# 数据库路径
+# Database file path
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'homework.db')
-
 
 def init_db():
     conn = None
     try:
-        # 连接数据库
+        # Connect to database
         conn = sqlite3.connect(DB_PATH)
         cursor = conn.cursor()
 
-        # -------------------------- 1. 创建数据表 --------------------------
-        # 作业主表
+        # -------------------------- 1. Create data tables --------------------------
+        # Homework main table
         cursor.execute('''
         CREATE TABLE IF NOT EXISTS homework (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -29,7 +28,7 @@ def init_db():
         )
         ''')
 
-        # 提交记录表：增加唯一约束，防止同一学生重复提交同一作业
+        # Submission record table: unique constraint prevents duplicate submission
         cursor.execute('''
         CREATE TABLE IF NOT EXISTS submit_record (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,15 +41,13 @@ def init_db():
         )
         ''')
 
-        # -------------------------- 2. 插入测试数据（仅表为空时执行） --------------------------
-        # 查询作业表数据量，为空才插入测试数据，保证多次运行不重复
+        # -------------------------- 2. Insert test data (only when table is empty) --------------------------
         cursor.execute("SELECT COUNT(*) FROM homework")
         count = cursor.fetchone()[0]
 
         if count == 0:
             now_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-            # 批量插入测试作业
+            # Batch insert test homework
             test_homework = [
                 (
                     'Linux Lab Report',
@@ -77,7 +74,7 @@ def init_db():
                 test_homework
             )
 
-            # 配套插入几条提交记录示例，和作业提交数对应
+            # Insert sample submission records, matching the submitted count
             test_records = [
                 (1, 'Zhang San', 'Submitted', now_time),
                 (1, 'Li Si', 'Submitted', now_time),
@@ -90,7 +87,6 @@ def init_db():
                 "VALUES (?, ?, ?, ?)",
                 test_records
             )
-
             conn.commit()
             print('Database initialized successfully. Test data inserted.')
         else:
@@ -103,7 +99,6 @@ def init_db():
     finally:
         if conn:
             conn.close()
-
 
 if __name__ == '__main__':
     init_db()

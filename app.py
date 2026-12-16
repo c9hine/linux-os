@@ -7,8 +7,7 @@ from datetime import datetime
 app = Flask(__name__)
 DB_PATH = os.path.join(os.path.dirname(__file__), 'homework.db')
 
-
-# -------------------------- 数据库核心逻辑 --------------------------
+# -------------------------- Database Core Logic --------------------------
 def get_db():
     db = getattr(g, '_database', None)
     if db is None:
@@ -23,9 +22,9 @@ def close_connection(exception):
         db.close()
 
 def init_db():
-    """自动初始化数据库表，首次运行自动创建"""
+    """Auto initialize database tables on first run"""
     db = get_db()
-    # 作业主表
+    # Homework main table
     db.execute('''
     CREATE TABLE IF NOT EXISTS homework (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,24 +33,25 @@ def init_db():
         deadline TEXT NOT NULL,
         description TEXT,
         total INTEGER DEFAULT 0,
-        submitted INTEGER DEFAULT 0
+        submitted INTEGER DEFAULT 0,
+        create_time TEXT NOT NULL
     )
     ''')
-    # 提交记录表，加唯一约束防止同一学生重复提交
+    # Submission record table, unique constraint prevents duplicate submission
     db.execute('''
     CREATE TABLE IF NOT EXISTS submit_record (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         homework_id INTEGER NOT NULL,
         student_name TEXT NOT NULL,
+        status TEXT DEFAULT 'Submitted',
         submit_time TEXT NOT NULL,
         UNIQUE(homework_id, student_name)
     )
     ''')
     db.commit()
 
-
-# -------------------------- 页面路由 --------------------------
-# 首页：学生视角 + 作业列表 + 科目筛选
+# -------------------------- Page Routes --------------------------
+# Homepage: student view + homework list + subject filter
 @app.route('/')
 def index():
     subject = request.args.get('subject', '')
@@ -67,7 +67,7 @@ def index():
                                 homework_list=homework_list, 
                                 current_subject=subject)
 
-# 教师端：作业增删改查管理
+# Teacher portal: homework CRUD management
 @app.route('/teacher')
 def teacher():
     db = get_db()
@@ -75,7 +75,7 @@ def teacher():
     homework_list = cur.fetchall()
     return render_template_string(TEACHER_TEMPLATE, homework_list=homework_list)
 
-# 新增作业
+# Add new homework
 @app.route('/add', methods=['POST'])
 def add_homework():
     title = request.form['title']
@@ -83,24 +83,25 @@ def add_homework():
     deadline = request.form['deadline']
     description = request.form['description']
     total = int(request.form['total'])
+    create_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
     db = get_db()
     db.execute(
-        "INSERT INTO homework (title, subject, deadline, description, total) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (title, subject, deadline, description, total)
+        "INSERT INTO homework (title, subject, deadline, description, total, create_time) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (title, subject, deadline, description, total, create_time)
     )
     db.commit()
     return redirect(url_for('teacher'))
 
-# 编辑作业页面
+# Edit homework page
 @app.route('/edit/<int:hw_id>')
 def edit_homework(hw_id):
     db = get_db()
     hw = db.execute("SELECT * FROM homework WHERE id = ?", (hw_id,)).fetchone()
     return render_template_string(EDIT_TEMPLATE, hw=hw)
 
-# 更新作业
+# Update homework
 @app.route('/update/<int:hw_id>', methods=['POST'])
 def update_homework(hw_id):
     title = request.form['title']
@@ -108,7 +109,6 @@ def update_homework(hw_id):
     deadline = request.form['deadline']
     description = request.form['description']
     total = int(request.form['total'])
-
     db = get_db()
     db.execute(
         "UPDATE homework SET title=?, subject=?, deadline=?, description=?, total=? WHERE id=?",
@@ -117,7 +117,7 @@ def update_homework(hw_id):
     db.commit()
     return redirect(url_for('teacher'))
 
-# 删除作业
+# Delete homework
 @app.route('/delete/<int:hw_id>')
 def delete_homework(hw_id):
     db = get_db()
@@ -126,7 +126,7 @@ def delete_homework(hw_id):
     db.commit()
     return redirect(url_for('teacher'))
 
-# 学生提交页面
+# Student submission page
 @app.route('/student/<int:hw_id>')
 def student_page(hw_id):
     db = get_db()
@@ -137,26 +137,26 @@ def student_page(hw_id):
     ).fetchall()
     return render_template_string(STUDENT_TEMPLATE, homework=hw, submitted_list=submitted_list)
 
-# 提交作业登记（防重复提交）
+# Submit homework registration (prevent duplicate submission)
 @app.route('/submit/<int:hw_id>', methods=['POST'])
 def submit_homework(hw_id):
     student_name = request.form['student_name'].strip()
     submit_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     
     db = get_db()
-    # 插入失败则说明已提交，不重复计数
+    # Insert ignore: if already submitted, no duplicate count
     cursor = db.execute(
         "INSERT OR IGNORE INTO submit_record (homework_id, student_name, submit_time) VALUES (?, ?, ?)",
         (hw_id, student_name, submit_time)
     )
-    # 插入成功才更新提交人数
+    # Update submission count only if insert succeeds
     if cursor.rowcount > 0:
         db.execute("UPDATE homework SET submitted = submitted + 1 WHERE id = ?", (hw_id,))
         db.commit()
     
     return redirect(url_for('student_page', hw_id=hw_id))
 
-# 提交统计页面
+# Submission statistics page
 @app.route('/stats/<int:hw_id>')
 def stats_page(hw_id):
     db = get_db()
@@ -171,9 +171,7 @@ def stats_page(hw_id):
                                 submitted_list=submitted_list,
                                 unsubmitted_count=unsubmitted_count)
 
-
-# -------------------------- 前端页面模板 --------------------------
-# 首页模板：学生视角 + 科目筛选
+# -------------------------- Frontend Templates --------------------------
 INDEX_TEMPLATE = '''
 <!DOCTYPE html>
 <html>
@@ -201,7 +199,6 @@ INDEX_TEMPLATE = '''
         Class Homework Submission System
         <a href="/teacher" class="btn btn-warning nav-link">Teacher Portal</a>
     </h1>
-
     <div class="filter-bar">
         <form method="get">
             Filter by Subject: 
@@ -210,7 +207,6 @@ INDEX_TEMPLATE = '''
             <a href="/" class="btn btn-primary">Show All</a>
         </form>
     </div>
-
     <table>
         <tr>
             <th>ID</th>
@@ -238,7 +234,6 @@ INDEX_TEMPLATE = '''
 </html>
 '''
 
-# 教师端模板：作业管理
 TEACHER_TEMPLATE = '''
 <!DOCTYPE html>
 <html>
@@ -264,7 +259,6 @@ TEACHER_TEMPLATE = '''
 <body>
     <h1>Teacher Portal - Homework Management</h1>
     <a href="/" class="btn btn-primary">Back to Home</a>
-
     <div class="card">
         <h3>Publish New Homework</h3>
         <form action="/add" method="post">
@@ -282,7 +276,6 @@ TEACHER_TEMPLATE = '''
             </div>
         </form>
     </div>
-
     <table>
         <tr>
             <th>ID</th>
@@ -312,7 +305,6 @@ TEACHER_TEMPLATE = '''
 </html>
 '''
 
-# 编辑作业模板
 EDIT_TEMPLATE = '''
 <!DOCTYPE html>
 <html>
@@ -357,7 +349,6 @@ EDIT_TEMPLATE = '''
 </html>
 '''
 
-# 学生提交页模板
 STUDENT_TEMPLATE = '''
 <!DOCTYPE html>
 <html>
@@ -386,7 +377,6 @@ STUDENT_TEMPLATE = '''
             <button type="submit" class="btn">Confirm Submit</button>
         </form>
     </div>
-
     <h3>Submitted Students</h3>
     {% for item in submitted_list %}
     <div class="list-item">{{ item.student_name }} - {{ item.submit_time }}</div>
@@ -399,7 +389,6 @@ STUDENT_TEMPLATE = '''
 </html>
 '''
 
-# 统计页模板
 STATS_TEMPLATE = '''
 <!DOCTYPE html>
 <html>
@@ -436,11 +425,10 @@ STATS_TEMPLATE = '''
 </html>
 '''
 
-
-# -------------------------- 程序入口 --------------------------
+# -------------------------- Program Entry --------------------------
 if __name__ == '__main__':
-    # 启动前先初始化数据库
+    # Initialize database before startup
     with app.app_context():
         init_db()
-    # 部署环境关闭debug
+    # Disable debug in production
     app.run(host='0.0.0.0', port=5000, debug=False)
